@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Box,
   Card,
@@ -9,6 +9,12 @@ import {
   Button,
   Divider,
   Grid,
+  Dialog,
+  DialogTitle,
+  DialogContent,
+  DialogActions,
+  TextField,
+  MenuItem,
 } from '@mui/material';
 import {
   Assignment,
@@ -22,6 +28,7 @@ import {
 import { useAppSelector } from '@/store/hooks';
 import { selectUser } from '@/store/slices/authSlice';
 
+/* ================= TYPES ================= */
 type Status = 'Todo' | 'In Progress' | 'Completed';
 type Priority = 'High' | 'Medium' | 'Low';
 
@@ -35,7 +42,8 @@ interface Task {
   priority: Priority;
 }
 
-const tasks: Task[] = [
+/* ================= FAKE TASKS ================= */
+const fakeTasks: Task[] = [
   {
     id: 'T-101',
     title: 'Prepare Q1 Financial Report',
@@ -63,54 +71,108 @@ const tasks: Task[] = [
     status: 'Completed',
     priority: 'High',
   },
-  {
-    id: 'T-104',
-    title: 'Security audit review',
-    description: 'Review third-party security audit findings.',
-    assignee: 'Security Team',
-    dueDate: '22 Jan 2026',
-    status: 'Todo',
-    priority: 'Low',
-  },
 ];
 
-const statusColor = (status: Status) => {
-  switch (status) {
-    case 'Completed':
-      return 'success';
-    case 'In Progress':
-      return 'warning';
-    default:
-      return 'default';
-  }
-};
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
-const priorityColor = (priority: Priority) => {
-  switch (priority) {
-    case 'High':
-      return 'error';
-    case 'Medium':
-      return 'warning';
-    default:
-      return 'info';
-  }
-};
+/* ================= HELPERS ================= */
+const statusColor = (status: Status) =>
+  status === 'Completed'
+    ? 'success'
+    : status === 'In Progress'
+    ? 'warning'
+    : 'default';
 
-const statusIcon = (status: Status) => {
-  switch (status) {
-    case 'Completed':
-      return <CheckCircle />;
-    case 'In Progress':
-      return <HourglassBottom />;
-    default:
-      return <PendingActions />;
-  }
-};
+const priorityColor = (priority: Priority) =>
+  priority === 'High'
+    ? 'error'
+    : priority === 'Medium'
+    ? 'warning'
+    : 'info';
 
+const statusIcon = (status: Status) =>
+  status === 'Completed' ? (
+    <CheckCircle />
+  ) : status === 'In Progress' ? (
+    <HourglassBottom />
+  ) : (
+    <PendingActions />
+  );
+
+/* ================= COMPONENT ================= */
 const TasksPage: React.FC = () => {
   const user = useAppSelector(selectUser);
+  const [tasks, setTasks] = useState<Task[]>(fakeTasks);
+
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState({
+    title: '',
+    description: '',
+    assignee: '',
+    dueDate: '',
+    status: 'Todo' as Status,
+    priority: 'Medium' as Priority,
+  });
+
+  /* ================= LOAD TASKS (API + FAKE) ================= */
+  useEffect(() => {
+    const loadTasks = async () => {
+      try {
+        const res = await fetch(`${API_BASE_URL}/tasks`);
+        if (!res.ok) throw new Error();
+        const apiTasks = await res.json();
+        if (Array.isArray(apiTasks) && apiTasks.length > 0) {
+          setTasks(apiTasks);
+        }
+      } catch {
+        // API fail → fakeTasks already shown
+        console.warn('Tasks API failed, using fake data');
+      }
+    };
+
+    loadTasks();
+  }, []);
 
   if (!user) return null;
+
+  /* ================= CREATE TASK (API + UI) ================= */
+  const handleCreateTask = async () => {
+    if (!form.title || !form.assignee || !form.dueDate) {
+      alert('Please fill all required fields');
+      return;
+    }
+
+    try {
+      const payload = {
+        ...form,
+      };
+
+      const res = await fetch(`${API_BASE_URL}/tasks`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) throw new Error();
+
+      const savedTask: Task = await res.json();
+
+      // 👇 TOP par add (same card size automatically)
+      setTasks((prev) => [savedTask, ...prev]);
+
+      setForm({
+        title: '',
+        description: '',
+        assignee: '',
+        dueDate: '',
+        status: 'Todo',
+        priority: 'Medium',
+      });
+      setOpen(false);
+    } catch {
+      alert('Failed to create task');
+    }
+  };
 
   return (
     <Box>
@@ -135,6 +197,7 @@ const TasksPage: React.FC = () => {
           <Button
             variant="contained"
             startIcon={<Add />}
+            onClick={() => setOpen(true)}
           >
             Create Task
           </Button>
@@ -143,32 +206,25 @@ const TasksPage: React.FC = () => {
 
       <Divider sx={{ mb: 3 }} />
 
-      {/* Tasks Grid */}
+      {/* Tasks Grid (SAME CARD SIZE) */}
       <Grid container spacing={2}>
         {tasks.map((task) => (
           <Grid item xs={12} key={task.id}>
-            <Card variant="outlined">
+            <Card variant="outlined" sx={{ height: '100%' }}>
               <CardContent>
                 <Stack spacing={2}>
-                  {/* Title */}
                   <Stack direction="row" spacing={1} alignItems="center">
                     <Assignment color="primary" />
                     <Typography variant="h6">
                       {task.title}
                     </Typography>
-                    <Chip
-                      size="small"
-                      label={task.id}
-                      variant="outlined"
-                    />
+                    <Chip size="small" label={task.id} />
                   </Stack>
 
-                  {/* Description */}
                   <Typography variant="body2" color="text.secondary">
                     {task.description}
                   </Typography>
 
-                  {/* Meta */}
                   <Stack
                     direction={{ xs: 'column', md: 'row' }}
                     justifyContent="space-between"
@@ -197,13 +253,13 @@ const TasksPage: React.FC = () => {
                     </Stack>
                   </Stack>
 
-                  {/* Actions */}
                   {(user.role === 'admin' || user.role === 'manager') && (
-                    <Stack direction="row" spacing={1} justifyContent="flex-end">
-                      <Button
-                        size="small"
-                        startIcon={<Edit />}
-                      >
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      justifyContent="flex-end"
+                    >
+                      <Button size="small" startIcon={<Edit />}>
                         Edit
                       </Button>
                       <Button
@@ -222,24 +278,88 @@ const TasksPage: React.FC = () => {
         ))}
       </Grid>
 
-      {/* Footer Info */}
-      <Box mt={3}>
-        {user.role === 'user' && (
-          <Typography color="text.secondary">
-            You can view and update tasks assigned to you.
-          </Typography>
-        )}
-        {user.role === 'manager' && (
-          <Typography color="text.secondary">
-            You can manage and track tasks for your team.
-          </Typography>
-        )}
-        {user.role === 'admin' && (
-          <Typography color="text.secondary">
-            Full control over tasks across the organization.
-          </Typography>
-        )}
-      </Box>
+      {/* ================= CREATE TASK MODAL ================= */}
+      <Dialog open={open} onClose={() => setOpen(false)} fullWidth maxWidth="sm">
+        <DialogTitle>Create Task</DialogTitle>
+        <DialogContent sx={{ mt: 1 }}>
+          <Stack spacing={2}>
+            <TextField
+              label="Task Title"
+              value={form.title}
+              onChange={(e) =>
+                setForm({ ...form, title: e.target.value })
+              }
+              fullWidth
+            />
+
+            <TextField
+              label="Description"
+              multiline
+              rows={3}
+              value={form.description}
+              onChange={(e) =>
+                setForm({ ...form, description: e.target.value })
+              }
+              fullWidth
+            />
+
+            <TextField
+              label="Assignee"
+              value={form.assignee}
+              onChange={(e) =>
+                setForm({ ...form, assignee: e.target.value })
+              }
+              fullWidth
+            />
+
+            <TextField
+              type="date"
+              label="Due Date"
+              InputLabelProps={{ shrink: true }}
+              value={form.dueDate}
+              onChange={(e) =>
+                setForm({ ...form, dueDate: e.target.value })
+              }
+              fullWidth
+            />
+
+            <TextField
+              select
+              label="Status"
+              value={form.status}
+              onChange={(e) =>
+                setForm({ ...form, status: e.target.value as Status })
+              }
+              fullWidth
+            >
+              <MenuItem value="Todo">Todo</MenuItem>
+              <MenuItem value="In Progress">In Progress</MenuItem>
+              <MenuItem value="Completed">Completed</MenuItem>
+            </TextField>
+
+            <TextField
+              select
+              label="Priority"
+              value={form.priority}
+              onChange={(e) =>
+                setForm({ ...form, priority: e.target.value as Priority })
+              }
+              fullWidth
+            >
+              <MenuItem value="High">High</MenuItem>
+              <MenuItem value="Medium">Medium</MenuItem>
+              <MenuItem value="Low">Low</MenuItem>
+            </TextField>
+          </Stack>
+        </DialogContent>
+
+        <DialogActions>
+          <Button onClick={() => setOpen(false)}>Cancel</Button>
+          <Button variant="contained" onClick={handleCreateTask}>
+            Create
+          </Button>
+        </DialogActions>
+      </Dialog>
     </Box>
   );
 };
